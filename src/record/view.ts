@@ -1,19 +1,15 @@
-import { poster } from "../edit/poster";
-import { h, sureButton, time } from "../lib/dom";
-import { deleteSession, listSessions } from "../store";
-import type { Session } from "../types";
-import { isSupported, type LiveSource, type Recorder } from "./recorder";
+import { h, time } from "../lib/dom";
+import { isSupported, type LiveSource, type Recorder, UNSUPPORTED } from "./recorder";
 
-/** The front page: line up sources, record, and find past sessions. */
+/** Line up sources, then record them. */
 export function recordView(recorder: Recorder, open: (id: string) => void) {
   const stage = h("section", { className: "stage" });
-  const past = h("section", { className: "past" });
-  const el = h("div", { className: "home" }, stage, past);
+  const back = h("a", { href: "#", className: "home-link" }, "← Boom");
+  const el = h("div", { className: "home" }, back, stage);
 
   const tiles = new Map<string, HTMLElement>();
   const clock = h("time", { className: "clock" });
   const notice = h("output", { hidden: true });
-  const urls: string[] = [];
 
   const complain = (text: string) => {
     notice.textContent = text;
@@ -104,8 +100,8 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
         return [clock, big("Saving…", () => {}, true)];
       case "failed":
         return [
-          h("output", {}, `${recorder.error}. Anything recorded so far is saved below.`),
-          big("OK", recorder.dismiss),
+          h("output", {}, `${recorder.error}. Anything recorded so far is on the front page.`),
+          big("OK", () => (location.hash = "")),
         ];
     }
   }
@@ -114,8 +110,7 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
     for (const id of tiles.keys()) if (!recorder.sources.some((s) => s.id === id)) tiles.delete(id);
     const sources = h("div", { className: "sources" }, ...recorder.sources.map(tile));
     stage.replaceChildren(h("div", { className: "controls" }, ...controls()), notice, sources);
-    past.hidden = recorder.active;
-    if (recorder.state === "failed") drawPast();
+    back.classList.toggle("away", recorder.active);
     tick();
   }
 
@@ -127,55 +122,21 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
     }
   }
 
-  async function drawPast() {
-    const sessions = await listSessions();
-    urls.splice(0).forEach(URL.revokeObjectURL);
-    const pictures = sessions.map(() => h("div", { className: "blank" }));
-    past.replaceChildren(...sessions.map((s, i) => card(s, pictures[i])));
-    // One at a time, as some may need drawing.
-    for (const [i, session] of sessions.entries()) {
-      if (!pictures[i].isConnected) continue;
-      const blob = await poster(session).catch((e) => console.warn("No picture for", session.name, e));
-      if (!blob || !pictures[i].isConnected) continue;
-      const src = URL.createObjectURL(blob);
-      urls.push(src);
-      pictures[i].replaceWith(h("img", { src, alt: "" }));
-    }
-  }
-
-  function card(session: Session, picture: HTMLElement) {
-    return h(
-      "article",
-      {},
-      h(
-        "a",
-        { href: `#${session.id}` },
-        picture,
-        h("strong", {}, session.name),
-        h("small", {}, time(session.duration), session.recovered && " · recovered"),
-      ),
-      sureButton("Delete", "quiet", async () => {
-        await deleteSession(session.id);
-        drawPast();
-      }),
-    );
-  }
-
   if (!isSupported()) {
-    stage.append(h("output", {}, "Recording needs a desktop version of Chrome or Edge."));
+    stage.append(h("output", {}, UNSUPPORTED));
   } else {
     recorder.onChange = draw;
     recorder.onTick = tick;
     recorder.onSaved = (session) => open(session.id);
+    recorder.open();
     draw();
   }
-  drawPast();
 
   return {
     el,
     close() {
       recorder.onChange = recorder.onTick = () => {};
-      urls.forEach(URL.revokeObjectURL);
+      recorder.close();
     },
   };
 }

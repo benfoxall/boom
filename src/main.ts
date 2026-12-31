@@ -1,4 +1,5 @@
 import { editView } from "./edit/view";
+import { homeView } from "./home";
 import { time } from "./lib/dom";
 import { Recorder } from "./record/recorder";
 import { recordView } from "./record/view";
@@ -9,12 +10,12 @@ const recorder = new Recorder();
 let view: { el: HTMLElement; close(): unknown } | null = null;
 let turn = 0;
 
-/** #<session id> is the editor, anything else is the front page. */
+/** #new is for recording, #<session id> is the editor, and nothing is the front page. */
 async function route() {
   const id = location.hash.slice(1);
-  if (id && recorder.active) {
+  if (recorder.active) {
     // Don't wander off mid-recording.
-    history.replaceState(null, "", "#");
+    history.replaceState(null, "", "#new");
     return;
   }
   const mine = ++turn;
@@ -22,7 +23,11 @@ async function route() {
   view = null;
   await leaving?.close(); // the front page wants the latest edit
   if (mine !== turn) return;
-  const made = id ? await editView(id) : recordView(recorder, (id) => (location.hash = id));
+  const made = !id
+    ? homeView()
+    : id === "new"
+      ? recordView(recorder, (id) => location.replace(`#${id}`))
+      : await editView(id);
   if (mine !== turn) return made.close();
   view = made;
   app.replaceChildren(view.el);

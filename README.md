@@ -7,7 +7,7 @@ It all happens in the browser: nothing is uploaded.
 
 ## How it works
 
-1. **Add sources.** Any number of screens, windows, tabs, cameras and microphones.
+1. **Start**, and add sources. Any number of screens, windows, tabs, cameras and microphones.
 2. **Record.** Everything starts together. Pause and resume as you like. It stops when you press
    Stop, or when the last shared screen closes.
 3. **Edit.** The timeline has a row for each source. Split it into sections, then for each one choose

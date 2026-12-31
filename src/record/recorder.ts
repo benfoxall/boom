@@ -5,6 +5,7 @@ import type { FromWorker, ToWorker } from "./protocol";
 export type LiveSource = { id: string; kind: Kind; name: string; track: MediaStreamTrack; deviceId?: string; problem?: string };
 
 export const isSupported = () => "MediaStreamTrackProcessor" in window && "VideoEncoder" in window;
+export const UNSUPPORTED = "Recording needs a desktop version of Chrome or Edge.";
 
 /**
  * The page's side of recording: owns the live sources and the state machine,
@@ -48,8 +49,19 @@ export class Recorder {
   pause = () => this.machine.send("PAUSE");
   resume = () => this.machine.send("RESUME");
   stop = () => this.machine.send("STOP");
-  dismiss = () => this.machine.send("RESET");
+  private dismiss = () => this.machine.send("RESET");
   can = (event: Event) => this.machine.can(event);
+
+  /** Sources are only taken on between open and close, which turns off any that are left. */
+  open() {
+    this.accepting = true;
+  }
+  close() {
+    this.accepting = false;
+    this.dismiss();
+    for (const { id } of this.sources) this.remove(id);
+  }
+  private accepting = false;
 
   // Sources
 
@@ -88,8 +100,8 @@ export class Recorder {
   }
 
   private add(kind: Kind, name: string, track: MediaStreamTrack, deviceId?: string) {
-    // The picker can outlast the state it was opened in.
-    if (this.active || this.state === "failed") return track.stop();
+    // The picker can outlast the state, or the page, it was opened in.
+    if (!this.accepting || this.active || this.state === "failed") return track.stop();
     if (kind === "screen") track.contentHint = "detail";
     const id = crypto.randomUUID().slice(0, 8);
     const { readable } = new MediaStreamTrackProcessor({ track: track as any });
