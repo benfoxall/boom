@@ -7,7 +7,7 @@ import type { Session } from "./types";
  *   sessions/<id>/session.json   what was recorded
  *   sessions/<id>/<source>.mkv   one file per source
  *   sessions/<id>/edit.json      the session's one edit
- *   sessions/<id>/thumb.jpg
+ *   sessions/<id>/poster.jpg     its picture on the front page
  *   sessions/<id>/render.json    the last render, and the edit it came from
  *
  * Used from both the page and the workers.
@@ -20,12 +20,14 @@ export const sessionDir = async (id: string, create = false) => (await root(crea
 /** Held for as long as a session is being recorded, whichever tab that's in. */
 export const lockName = (id: string) => `boom-recording-${id}`;
 
-export async function writeJson(id: string, name: string, value: unknown) {
+export async function writeFile(id: string, name: string, data: string | Blob) {
   const file = await (await sessionDir(id)).getFileHandle(name, { create: true });
   const out = await file.createWritable();
-  await out.write(JSON.stringify(value));
+  await out.write(data);
   await out.close();
 }
+
+export const writeJson = (id: string, name: string, value: unknown) => writeFile(id, name, JSON.stringify(value));
 
 export async function readFile(id: string, name: string): Promise<File | null> {
   try {

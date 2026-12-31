@@ -194,9 +194,8 @@ article .blank {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 10;
-  object-fit: cover;
-  object-position: top;
-  background: var(--purple);
+  object-fit: contain;
+  background: color-mix(in srgb, var(--purple) 20%, transparent);
   margin-bottom: 0.6em;
 }
 article small {
