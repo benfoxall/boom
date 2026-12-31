@@ -1,0 +1,417 @@
+:root {
+  --mint: rgb(0, 255, 187);
+  --purple: rgb(191, 27, 255);
+  --pink: rgb(255, 160, 160);
+  --orange: #f59210;
+  --ink: #5a0080; /* purple that's readable when small */
+
+  --page: var(--mint);
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  font-family: sans-serif;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--page);
+  transition: background 0.3s;
+}
+body:is([data-state="starting"], [data-state="recording"], [data-state="pausing"]) {
+  --page: var(--pink);
+}
+body:is([data-state="paused"], [data-state="resuming"]) {
+  --page: var(--orange);
+}
+
+button,
+.button,
+select,
+input {
+  font: inherit;
+  border: none;
+  border-radius: 0;
+}
+button,
+.button {
+  display: inline-block;
+  padding: 0.4em 0.7em;
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--purple);
+  color: var(--page);
+}
+button:hover:enabled,
+.button:hover {
+  background: var(--pink);
+  color: var(--purple);
+}
+body[data-state="recording"] button:hover:enabled {
+  background: var(--mint);
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.quiet {
+  background: none;
+  color: var(--ink);
+}
+a {
+  color: inherit;
+}
+output {
+  display: inline-block;
+  padding: 0.5em 0.7em;
+  background: var(--orange);
+  color: var(--ink);
+}
+body[data-state="paused"] output {
+  background: var(--mint);
+}
+
+/* Front page */
+
+.home {
+  padding: clamp(1em, 6vw, 4em);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+}
+.big {
+  font-size: 12vh;
+  line-height: 1.15;
+  padding: 0.05em 0.2em;
+}
+.clock {
+  font-size: 12vh;
+  color: var(--purple);
+  font-variant-numeric: tabular-nums;
+}
+:is([data-state="recording"], [data-state="paused"], [data-state="stopping"]) .clock {
+  color: var(--ink);
+}
+.adders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.adders:only-child {
+  font-size: 7vh;
+}
+.stage > output {
+  margin-top: 1.5rem;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 2.5rem 0;
+}
+figure {
+  position: relative;
+  margin: 0;
+}
+figure video {
+  display: block;
+  height: 26vh;
+  max-width: 100%;
+  background: var(--ink);
+}
+figure[data-kind="camera"] video {
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+}
+figcaption {
+  width: 0;
+  min-width: 100%;
+  margin-top: 0.5em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+figcaption select {
+  max-width: 100%;
+  background: none;
+  color: inherit;
+}
+figure.over {
+  opacity: 0.35;
+}
+.meter {
+  height: 26vh;
+  width: 26vh;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--purple) 20%, transparent);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--purple);
+  transform: scaleY(0);
+  transform-origin: bottom;
+  transition: transform 0.1s linear;
+}
+.remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  line-height: 1;
+  padding: 0.3em 0.45em;
+}
+
+.past {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 2rem;
+  margin-top: 4rem;
+}
+article a {
+  display: block;
+  text-decoration: none;
+  transition: transform 0.3s;
+}
+article a:hover {
+  transform: translateY(0.4em);
+}
+article img,
+article .blank {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  background: var(--purple);
+  margin-bottom: 0.6em;
+}
+article small {
+  display: block;
+  margin: 0.2em 0;
+}
+article .quiet {
+  padding: 0.2em 0;
+  font-size: 0.8em;
+}
+
+/* Editor */
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  height: 100vh;
+  min-height: 34rem;
+  padding: 1rem 1.5rem 1.5rem;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.home-link {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4em;
+  color: inherit;
+  background: none;
+}
+.name:is(:hover, :focus) {
+  background: color-mix(in srgb, white 40%, transparent);
+}
+.render {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.progress {
+  padding: 0.4em 0.7em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(var(--pink) 0 0) no-repeat 0 / var(--done) 100%, white;
+}
+
+.screen {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.preview {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  outline: 4px solid var(--purple);
+}
+.preview.cut {
+  opacity: 0.3;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.tools > i {
+  flex: 1;
+}
+.tools > button:first-child {
+  width: 5em;
+}
+.times {
+  margin-left: 0.5em;
+  font-variant-numeric: tabular-nums;
+}
+.total {
+  margin-left: 0.6em;
+  opacity: 0.7;
+}
+.speeds {
+  display: flex;
+  margin: 0 0.4rem;
+}
+.speeds button:not(.on, :hover) {
+  background: color-mix(in srgb, var(--purple) 20%, transparent);
+  color: var(--ink);
+}
+
+.timeline {
+  display: flex;
+  gap: 0.5rem;
+  max-height: 45vh;
+  overflow: hidden auto;
+  padding: 0 8px; /* room for the playhead at either end */
+  flex-shrink: 0;
+}
+.labels {
+  width: 7rem;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+}
+.labels .row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 0.3em;
+  text-align: left;
+  background: none;
+  color: inherit;
+}
+.labels button.row:hover {
+  background: var(--pink);
+}
+.labels span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.row {
+  position: relative;
+  height: 3.2rem;
+  margin-bottom: 4px;
+}
+.row.audio {
+  height: 2.2rem;
+}
+.row.head {
+  height: 1.8rem;
+}
+.track .head {
+  cursor: ew-resize;
+  touch-action: none;
+}
+.row canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.section,
+.cell {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.section {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  user-select: none;
+  background: color-mix(in srgb, var(--purple) 25%, var(--mint));
+}
+.section.current {
+  background: var(--purple);
+  color: var(--mint);
+}
+.section.cut {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.cell {
+  padding: 0;
+  background: none;
+}
+.cell:hover:enabled {
+  background: color-mix(in srgb, var(--pink) 50%, transparent);
+}
+.cell.off {
+  background: color-mix(in srgb, var(--mint) 85%, transparent);
+}
+.cell.silent:not(.off) {
+  background: color-mix(in srgb, var(--mint) 60%, transparent);
+}
+.cell.cut {
+  background: repeating-linear-gradient(-45deg, var(--mint) 0 6px, transparent 6px 9px);
+}
+.over {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--orange);
+}
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin-left: -6px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: col-resize;
+  background: linear-gradient(var(--ink) 0 0) no-repeat center / 2px 100%;
+}
+.handle:hover {
+  background-size: 6px 100%;
+}
