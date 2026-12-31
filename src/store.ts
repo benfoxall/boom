@@ -67,6 +67,7 @@ export async function listSessions(): Promise<Session[]> {
 /** Reads a session, first repairing it if its recording was interrupted. */
 export async function loadSession(id: string): Promise<Session | null> {
   const session = await readJson<Session>(id, "session.json");
+  for (const s of session?.sources ?? []) s.start ??= 0; // from before sources could be added late
   if (!session || session.status === "saved") return session;
   const { held = [] } = await navigator.locks.query();
   if (held.some((l) => l.name === lockName(id))) return session; // still recording
@@ -82,13 +83,8 @@ async function recover(session: Session): Promise<Session | null> {
     using input = new Input({ source: new BlobSource(file), formats: [MATROSKA] });
     try {
       const end = await input.computeDuration();
-      const video = await input.getPrimaryVideoTrack();
-      if (!(end > 0)) continue;
-      sources.push({
-        ...source,
-        end,
-        ...(video && { width: await video.getDisplayWidth(), height: await video.getDisplayHeight() }),
-      });
+      if (!(end > source.start)) continue;
+      sources.push({ ...source, end });
     } catch (e) {
       console.warn("Couldn't recover", source.name, e);
     }
@@ -111,9 +107,15 @@ export async function openForWriting(dir: FileSystemDirectoryHandle, name: strin
   const access: SyncAccessHandle = await (handle as any).createSyncAccessHandle();
   access.truncate(0);
   let open = true;
+  let bytes = 0;
   return {
+    /** How much has been written. */
+    get bytes() {
+      return bytes;
+    },
     writable: new WritableStream<{ data: Uint8Array<ArrayBuffer>; position: number }>({
       write({ data, position }) {
+        bytes = Math.max(bytes, position + data.byteLength);
         const written = access.write(data, { at: position });
         if (written < data.byteLength) throw new DOMException("Ran out of disk space", "QuotaExceededError");
       },

@@ -9,6 +9,7 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
 
   const tiles = new Map<string, HTMLElement>();
   const clock = h("time", { className: "clock" });
+  const bytes = h("span", { className: "bytes" });
   const notice = h("output", { hidden: true });
 
   const complain = (text: string) => {
@@ -53,8 +54,8 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
       tiles.set(source.id, el);
       if (source.deviceId) chooser(source, label);
     }
-    el.querySelector<HTMLElement>(".remove")!.hidden = recorder.active;
-    el.querySelectorAll("select").forEach((s) => (s.disabled = recorder.active));
+    el.querySelector<HTMLElement>(".remove")!.hidden = !recorder.removable(source);
+    el.querySelectorAll("select").forEach((s) => (s.disabled = !recorder.adjustable));
     el.classList.toggle("over", source.track.readyState === "ended" || !!source.problem);
     if (source.problem) el.title = source.problem;
     return el;
@@ -69,7 +70,7 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
     if (devices.length < 2) return;
     const select = h(
       "select",
-      { ariaLabel: "Device", disabled: recorder.active },
+      { ariaLabel: "Device", disabled: !recorder.adjustable },
       ...devices.map((d) => h("option", { value: d.deviceId, selected: d.deviceId === current }, d.label)),
     );
     select.onchange = () =>
@@ -92,12 +93,12 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
       case "starting":
       case "recording":
       case "pausing":
-        return [clock, big("Pause", recorder.pause, !recorder.can("PAUSE")), big("Stop", recorder.stop)];
+        return [clock, big("Pause", recorder.pause, !recorder.can("PAUSE")), big("Stop", recorder.stop), bytes, adders()];
       case "paused":
       case "resuming":
-        return [clock, big("Resume", recorder.resume, !recorder.can("RESUME")), big("Stop", recorder.stop)];
+        return [clock, big("Resume", recorder.resume, !recorder.can("RESUME") || !recorder.live.length), big("Stop", recorder.stop), bytes, adders()];
       case "stopping":
-        return [clock, big("Saving…", () => {}, true)];
+        return [clock, big("Saving…", () => {}, true), bytes];
       case "failed":
         return [
           h("output", {}, `${recorder.error}. Anything recorded so far is on the front page.`),
@@ -116,6 +117,7 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
 
   function tick() {
     clock.textContent = time(recorder.time);
+    bytes.textContent = `${(recorder.bytes / 1e6).toFixed(1)} MB`;
     for (const [id, el] of tiles) {
       const bar = el.querySelector<HTMLElement>(".meter i");
       if (bar) bar.style.transform = `scaleY(${Math.sqrt(recorder.levels[id] ?? 0)})`;

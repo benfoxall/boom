@@ -12,11 +12,11 @@ import {
   type VideoSample,
   WebMOutputFormat,
 } from "mediabunny";
-import { type Edit, outputDuration, placed } from "../lib/edit";
+import { backgroundOf, type Edit, outputDuration, placed, shapeOf } from "../lib/edit";
 import { outputSize } from "../lib/layout";
 import { openForWriting, sessionDir } from "../store";
 import type { Session } from "../types";
-import { type AudioMedia, audioSamples, compose, openMedia, visibleAt } from "./media";
+import { type AudioMedia, audioSamples, compose, openMedia, visibleAt, visibleBetween } from "./media";
 
 export type RenderRequest = { session: Session; edit: Edit };
 export type RenderMessage =
@@ -48,7 +48,8 @@ async function render({ session, edit }: RenderRequest): Promise<string> {
   const duration = outputDuration(edit);
   if (!duration) throw new Error("Everything is cut");
 
-  const size = outputSize(session.sources);
+  const size = outputSize(session.sources, shapeOf(edit));
+  const background = backgroundOf(edit);
   const quality = new Quality("high");
   const hasSound = sections.some((s) => s.speed === 1 && media.audio.some((a) => s.on.includes(a.meta.id)));
 
@@ -82,7 +83,7 @@ async function render({ session, edit }: RenderRequest): Promise<string> {
       const times: number[] = [];
       for (let f = frame; f < until; f++) times.push(Math.min(end, start + Math.max(0, f / FPS - outStart) * speed));
 
-      const reels = visibleAt(media, section.on, start).map((v) => ({
+      const reels = visibleBetween(media, section.on, start, end).map((v) => ({
         ...v,
         frames: v.sink.samplesAtTimestamps(times),
         sample: null as VideoSample | null,
@@ -102,8 +103,8 @@ async function render({ session, edit }: RenderRequest): Promise<string> {
             r.sample = (await r.frames.next()).value ?? null;
           }),
         );
-        const showing = reels.filter((r) => t <= r.meta.end);
-        compose(ctx, size, showing.map((r) => r.meta), (id) => showing.find((r) => r.meta.id === id)?.sample ?? null);
+        const visible = visibleAt(media, section.on, t);
+        compose(ctx, { size, background, visible, time: t }, (id) => reels.find((r) => r.meta.id === id)?.sample);
         await pictures.add(frame / FPS, 1 / FPS);
         frame++;
         if (sound) await mixer.writeUpTo(Math.round((frame / FPS) * RATE), sound);

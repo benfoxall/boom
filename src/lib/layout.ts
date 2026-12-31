@@ -1,4 +1,5 @@
 import { isVideo, type SourceMeta } from "../types";
+import type { Shape } from "./edit";
 
 export type Size = { width: number; height: number };
 export type Tile = {
@@ -16,13 +17,40 @@ type Item = Pick<SourceMeta, "id" | "kind" | "width" | "height">;
 const aspect = (s: Item) => (s.width && s.height ? s.width / s.height : 16 / 9);
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
-/** One picture keeps its own shape. Several share a 16:9 frame. */
-export function outputSize(sources: Item[]): Size {
-  const videos = sources.filter(isVideo);
+/**
+ * The size of the finished video. Left to itself, one screen at a time keeps its
+ * own shape, and several together share a 16:9 frame.
+ */
+export function outputSize(sources: SourceMeta[], shape: Shape = "auto"): Size {
+  const natural = naturalSize(sources.filter(isVideo));
+  if (shape === "auto") return natural;
+  const side = even(Math.min(1440, Math.max(1080, Math.min(natural.width, natural.height))));
+  return { width: side, height: shape === "square" ? side : even((side * 16) / 9) };
+}
+
+function naturalSize(videos: SourceMeta[]): Size {
   const screens = videos.filter((s) => s.kind === "screen");
-  const only = screens.length === 1 ? screens[0] : videos.length === 1 ? videos[0] : null;
-  if (only?.width && only.height) return { width: even(only.width), height: even(only.height) };
+  const main = screens.length ? screens : videos;
+  const together = main.some((a, i) => main.slice(i + 1).some((b) => a.start < b.end && b.start < a.end));
+  const size = together ? null : usualSize(main);
+  if (size) return { width: even(size.width), height: even(size.height) };
   return screens.length ? { width: 2560, height: 1440 } : { width: 1920, height: 1080 };
+}
+
+/** Whichever size was on screen for longest. */
+function usualSize(sources: SourceMeta[]): Size | null {
+  const totals = new Map<string, { size: Size; time: number }>();
+  for (const { start, end, width, height, sizes } of sources) {
+    if (!width || !height) continue;
+    const all = sizes?.length ? sizes : [{ at: start, width, height }];
+    all.forEach((size, i) => {
+      const key = `${size.width}x${size.height}`;
+      const total = totals.get(key) ?? { size, time: 0 };
+      total.time += (all[i + 1]?.at ?? end) - size.at;
+      totals.set(key, total);
+    });
+  }
+  return [...totals.values()].sort((a, b) => b.time - a.time)[0]?.size ?? null;
 }
 
 /**

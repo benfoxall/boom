@@ -1,4 +1,4 @@
-import { type Edit, indexAt, initialEdit, isValidEdit, placed } from "../lib/edit";
+import { backgroundOf, type Edit, indexAt, initialEdit, isValidEdit, placed, shapeOf } from "../lib/edit";
 import { outputSize } from "../lib/layout";
 import { readFile, readJson, writeFile } from "../store";
 import type { Session } from "../types";
@@ -29,13 +29,13 @@ export async function poster(session: Session): Promise<Blob | null> {
       await Promise.all(visible.map(async (v) => [v.meta.id, await v.sink.getSample(t)] as const)),
     );
 
-    const full = outputSize(session.sources);
+    const full = outputSize(session.sources, shapeOf(edit));
     const scale = Math.min(1, LONG_SIDE / Math.max(full.width, full.height));
     const size = { width: Math.round(full.width * scale), height: Math.round(full.height * scale) };
     const canvas = new OffscreenCanvas(size.width, size.height);
     const ctx = canvas.getContext("2d")!;
     ctx.imageSmoothingQuality = "high";
-    compose(ctx, size, visible.map((v) => v.meta), (id) => samples.get(id) ?? null);
+    compose(ctx, { size, background: backgroundOf(edit), visible, time: t }, (id) => samples.get(id));
     samples.forEach((s) => s?.close());
 
     const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });

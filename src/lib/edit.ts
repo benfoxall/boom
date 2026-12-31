@@ -12,7 +12,22 @@ export type Section = {
   speed: number;
   on: string[];
 };
-export type Edit = { sections: Section[] };
+export type Edit = { sections: Section[]; background?: Background; shape?: Shape };
+
+/** What's behind the pictures. The first is the default. */
+export const BACKGROUNDS = { green: "#00ffbb", white: "#ffffff", black: "#000000" };
+export type Background = keyof typeof BACKGROUNDS;
+
+/** The video's proportions. "auto" suits whatever was recorded. */
+export const SHAPES = ["auto", "square", "portrait"] as const;
+export type Shape = (typeof SHAPES)[number];
+
+export const backgroundOf = (edit: Edit): Background =>
+  edit.background && edit.background in BACKGROUNDS ? edit.background : "green";
+export const shapeOf = (edit: Edit): Shape => (edit.shape && SHAPES.includes(edit.shape) ? edit.shape : "auto");
+
+/** The next option round, for buttons that cycle. */
+export const after = <T>(options: readonly T[], current: T) => options[(options.indexOf(current) + 1) % options.length];
 
 export const MIN_SECTION = 0.1;
 export const SPEEDS = [1, 2, 4, 8];
@@ -42,14 +57,14 @@ export function split(edit: Edit, t: number): Edit {
   const i = indexAt(edit, t);
   const s = edit.sections[i];
   if (t - s.start < MIN_SECTION || s.end - t < MIN_SECTION) return edit;
-  return { sections: edit.sections.toSpliced(i, 1, { ...s, end: t }, { ...s, start: t }) };
+  return { ...edit, sections: edit.sections.toSpliced(i, 1, { ...s, end: t }, { ...s, start: t }) };
 }
 
 /** Joins section i with the one before it. The earlier section's settings win. */
 export function join(edit: Edit, i: number): Edit {
   if (i < 1 || i >= edit.sections.length) return edit;
   const merged = { ...edit.sections[i - 1], end: edit.sections[i].end };
-  return { sections: edit.sections.toSpliced(i - 1, 2, merged) };
+  return { ...edit, sections: edit.sections.toSpliced(i - 1, 2, merged) };
 }
 
 /** Moves the boundary between sections i-1 and i. */
@@ -58,11 +73,11 @@ export function moveBoundary(edit: Edit, i: number, t: number): Edit {
   if (!a || !b) return edit;
   const at = Math.min(Math.max(t, a.start + MIN_SECTION), b.end - MIN_SECTION);
   if (at === a.end) return edit;
-  return { sections: edit.sections.toSpliced(i - 1, 2, { ...a, end: at }, { ...b, start: at }) };
+  return { ...edit, sections: edit.sections.toSpliced(i - 1, 2, { ...a, end: at }, { ...b, start: at }) };
 }
 
 export function patch(edit: Edit, i: number, change: Partial<Pick<Section, "cut" | "speed" | "on">>): Edit {
-  return { sections: edit.sections.with(i, { ...edit.sections[i], ...change }) };
+  return { ...edit, sections: edit.sections.with(i, { ...edit.sections[i], ...change }) };
 }
 
 export function toggleSource(edit: Edit, i: number, id: string): Edit {

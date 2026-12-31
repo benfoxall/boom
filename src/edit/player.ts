@@ -1,7 +1,7 @@
 import type { VideoSample } from "mediabunny";
-import { type Edit, indexAt, type Section } from "../lib/edit";
-import type { Size } from "../lib/layout";
-import { audioBuffers, compose, type Media, visibleAt } from "./media";
+import { backgroundOf, type Edit, indexAt, type Section, shapeOf } from "../lib/edit";
+import { outputSize } from "../lib/layout";
+import { audioBuffers, compose, type Media, type VideoMedia, visibleAt, visibleBetween } from "./media";
 
 /** Previews an edit: stills while scrubbing, and playback that follows its cuts and speeds. */
 export class Player {
@@ -18,12 +18,9 @@ export class Player {
 
   constructor(
     private media: Media,
-    private size: Size,
-    canvas: HTMLCanvasElement,
+    private canvas: HTMLCanvasElement,
     private edit: () => Edit,
   ) {
-    canvas.width = size.width;
-    canvas.height = size.height;
     this.ctx = canvas.getContext("2d")!;
   }
 
@@ -50,7 +47,7 @@ export class Player {
         const visible = visibleAt(this.media, edit.sections[indexAt(edit, this.time)].on, this.time);
         const samples = new Map<string, VideoSample | null>();
         await Promise.all(visible.map(async (v) => samples.set(v.meta.id, await v.sink.getSample(this.time))));
-        if (!this.playing) this.draw(visible.map((v) => v.meta), (id) => samples.get(id) ?? null);
+        if (!this.playing) this.draw(visible, (id) => samples.get(id));
         samples.forEach((s) => s?.close());
       }
     } catch (e) {
@@ -60,8 +57,13 @@ export class Player {
     }
   }
 
-  private draw(...args: [Parameters<typeof compose>[2], Parameters<typeof compose>[3]]) {
-    compose(this.ctx, this.size, ...args);
+  private draw(visible: VideoMedia[], picture: Parameters<typeof compose>[2]) {
+    const edit = this.edit();
+    const size = outputSize(this.media.session.sources, shapeOf(edit));
+    // Setting these clears the canvas, so only when they change.
+    if (this.canvas.width !== size.width) this.canvas.width = size.width;
+    if (this.canvas.height !== size.height) this.canvas.height = size.height;
+    compose(this.ctx, { size, background: backgroundOf(edit), visible, time: this.time }, picture);
   }
 
   toggle() {
@@ -109,7 +111,7 @@ export class Player {
   private async playSection(section: Section, audio: AudioContext, signal: AbortSignal) {
     const start = this.time;
     const { end, speed, on } = section;
-    const reels = visibleAt(this.media, on, start).map((v) => new Reel(v.meta.id, v.meta.end, v.sink.samples(start, end)));
+    const reels = visibleBetween(this.media, on, start, end).map((v) => new Reel(v.meta.id, v.sink.samples(start, end)));
     const nodes = new Set<AudioBufferSourceNode>();
     try {
       await Promise.all(reels.map((r) => r.ready));
@@ -138,8 +140,7 @@ export class Player {
             t = Math.max(this.time, behind);
           }
           this.time = Math.min(t, end);
-          const showing = this.media.video.filter((v) => reels.some((r) => r.id === v.meta.id && this.time <= r.end));
-          this.draw(showing.map((v) => v.meta), (id) => reels.find((r) => r.id === id)!.current);
+          this.draw(visibleAt(this.media, on, this.time), (id) => reels.find((r) => r.id === id)?.current);
           this.onChange();
           if (t >= end) resolve();
           else requestAnimationFrame(frame);
@@ -196,7 +197,6 @@ class Reel {
 
   constructor(
     readonly id: string,
-    readonly end: number,
     private samples: AsyncGenerator<VideoSample, void, unknown>,
   ) {
     this.ready = new Promise((resolve) => this.fill(resolve));

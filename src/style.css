@@ -111,6 +111,20 @@ body[data-state="paused"] output {
 :is([data-state="recording"], [data-state="paused"], [data-state="stopping"]) .clock {
   color: var(--ink);
 }
+.start {
+  padding: 0.15em;
+}
+.start svg {
+  display: block;
+  width: 0.9em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+.bytes {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
 .adders {
   display: flex;
   flex-wrap: wrap;
@@ -257,17 +271,46 @@ header {
 .screen {
   flex: 1;
   min-height: 0;
-  display: grid;
-  place-items: center;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
 }
 .preview {
-  max-width: 100%;
-  max-height: 100%;
-  min-height: 0;
+  /* As big as fits, with the same room either side for the buttons. */
+  width: min(100cqw - 8rem, (100cqh - 8px) * var(--ratio));
+  aspect-ratio: var(--ratio);
+  margin-left: 3.5rem;
   outline: 4px solid var(--purple);
 }
 .preview.cut {
   opacity: 0.3;
+}
+
+.look {
+  align-self: flex-start;
+  display: grid;
+  gap: 0.4rem;
+}
+.look button {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+}
+.look i {
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--colour);
+}
+.look button:last-child i {
+  width: calc(1.3rem * min(1, var(--ratio)));
+  height: calc(1.3rem / max(1, var(--ratio)));
+  border-radius: 0;
+  border: 3px solid currentColor;
 }
 
 .tools {
