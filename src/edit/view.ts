@@ -25,6 +25,7 @@ import { isVideo, PEAKS_PER_SECOND, sizeAt, type SourceMeta } from "../types";
 import { type Media, openMedia, type VideoMedia } from "./media";
 import { Player } from "./player";
 import { loadEdit } from "./poster";
+import { suggestButton } from "./suggest";
 import type { RenderMessage, RenderRequest } from "./render.worker";
 
 type Rendered = { file: string; edit: string };
@@ -60,6 +61,13 @@ export async function editView(id: string) {
     saveTimer = 0;
     const value = edit;
     saving = saving.then(() => writeJson(id, "edit.json", value)).catch((e) => console.error("Couldn't save", e));
+  };
+
+  let nameTimer = 0;
+  const saveName = () => {
+    clearTimeout(nameTimer);
+    nameTimer = 0;
+    saving = saving.then(() => saveSession(session)).catch((e) => console.error("Couldn't save", e));
   };
 
   /** Everything that changes the edit comes through here. Drags pass `from`, to undo in one go. */
@@ -110,13 +118,29 @@ export async function editView(id: string) {
 
   // ---- Header
 
-  const name = h("input", { className: "name", value: session.name, ariaLabel: "Name", spellcheck: false });
-  name.onchange = () => {
-    session.name = name.value.trim() || session.name;
-    name.value = session.name;
-    saveSession(session);
+  const name = h("input", {
+    className: "title",
+    value: session.name,
+    ariaLabel: "Recording title",
+    spellcheck: false,
+    autocomplete: "off",
+    // Password managers go their own way: 1Password, LastPass, Bitwarden, Dashlane.
+    data: { "1pIgnore": "", lpignore: "true", bwignore: "", formType: "other" },
+  });
+  const suggester = suggestButton(media, () => edit, name);
+  name.oninput = () => {
+    session.name = name.value.trim() || session.name; // never left blank
+    clearTimeout(nameTimer);
+    nameTimer = window.setTimeout(saveName, 300);
   };
-  name.onkeydown = (e) => e.key === "Enter" && name.blur();
+  name.onchange = () => {
+    name.value = session.name;
+    if (nameTimer) saveName();
+  };
+  name.onkeydown = (e) => {
+    // Braces matter: returning false from here would block the key.
+    if (e.key === "Enter" || e.key === "Escape") name.blur();
+  };
 
   const renderBox = h("div", { className: "render" });
 
@@ -380,6 +404,7 @@ export async function editView(id: string) {
     if (!document.hidden) return;
     player.pause(); // drawing stops when hidden, so sound would run on alone
     if (saveTimer) save();
+    if (nameTimer) saveName();
   };
   addEventListener("keydown", onkey);
   document.addEventListener("visibilitychange", onhide);
@@ -387,7 +412,7 @@ export async function editView(id: string) {
   const el = h(
     "div",
     { className: "editor" },
-    h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), name, renderBox),
+    h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), h("div", { className: "title-box" }, name, suggester.el), renderBox),
     h("div", { className: "screen" }, canvas, h("div", { className: "look" }, backgroundB, shapeB)),
     h(
       "div",
@@ -417,6 +442,8 @@ export async function editView(id: string) {
     close() {
       stopped = true;
       if (saveTimer) save();
+      if (nameTimer) saveName();
+      suggester.close();
       worker?.terminate();
       removeEventListener("keydown", onkey);
       document.removeEventListener("visibilitychange", onhide);

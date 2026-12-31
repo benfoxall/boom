@@ -12,6 +12,8 @@ It all happens in the browser: nothing is uploaded.
    sources as you go. It stops when you press Stop, or when the last shared screen closes (unless paused).
 3. **Edit.** The timeline has a row for each source. Split it into sections, then for each one choose
    which sources show, cut it, or fast forward it (which also silences it). The buttons beside the preview change the background and shape.
+   In Chrome with [built-in AI](https://developer.chrome.com/docs/ai/prompt-api), the sparkle in the title
+   box suggests a title. The model runs on your computer, and nothing happens until you press it.
 4. **Render** to an MP4 (WebM in browsers that can't encode H.264).
 
 Sessions stay in the browser until you delete them, each with its one edit. If the tab closes or
