@@ -413,7 +413,7 @@ export async function editView(id: string) {
     "div",
     { className: "editor" },
     h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), h("div", { className: "title-box" }, name, suggester.el), renderBox),
-    h("div", { className: "screen" }, canvas, h("div", { className: "look" }, backgroundB, shapeB)),
+    h("div", { className: "viewer" }, canvas, h("div", { className: "look" }, backgroundB, shapeB)),
     h(
       "div",
       { className: "tools" },
