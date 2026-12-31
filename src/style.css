@@ -85,6 +85,13 @@ body[data-state="paused"] output {
 .home {
   padding: clamp(1em, 6vw, 4em);
 }
+.home > .home-link {
+  display: inline-block;
+  margin-bottom: 2rem;
+}
+.home-link.away {
+  visibility: hidden;
+}
 .controls {
   display: flex;
   flex-wrap: wrap;
