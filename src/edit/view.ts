@@ -62,6 +62,13 @@ export async function editView(id: string) {
     saving = saving.then(() => writeJson(id, "edit.json", value)).catch((e) => console.error("Couldn't save", e));
   };
 
+  let nameTimer = 0;
+  const saveName = () => {
+    clearTimeout(nameTimer);
+    nameTimer = 0;
+    saving = saving.then(() => saveSession(session)).catch((e) => console.error("Couldn't save", e));
+  };
+
   /** Everything that changes the edit comes through here. Drags pass `from`, to undo in one go. */
   function change(to: Edit, from = edit) {
     if (to === from) return;
@@ -111,12 +118,19 @@ export async function editView(id: string) {
   // ---- Header
 
   const name = h("input", { className: "name", value: session.name, ariaLabel: "Name", spellcheck: false });
-  name.onchange = () => {
-    session.name = name.value.trim() || session.name;
-    name.value = session.name;
-    saveSession(session);
+  name.oninput = () => {
+    session.name = name.value.trim() || session.name; // never left blank
+    clearTimeout(nameTimer);
+    nameTimer = window.setTimeout(saveName, 300);
   };
-  name.onkeydown = (e) => e.key === "Enter" && name.blur();
+  name.onchange = () => {
+    name.value = session.name;
+    if (nameTimer) saveName();
+  };
+  name.onkeydown = (e) => {
+    // Braces matter: returning false from here would block the key.
+    if (e.key === "Enter" || e.key === "Escape") name.blur();
+  };
 
   const renderBox = h("div", { className: "render" });
 
@@ -380,6 +394,7 @@ export async function editView(id: string) {
     if (!document.hidden) return;
     player.pause(); // drawing stops when hidden, so sound would run on alone
     if (saveTimer) save();
+    if (nameTimer) saveName();
   };
   addEventListener("keydown", onkey);
   document.addEventListener("visibilitychange", onhide);
@@ -417,6 +432,7 @@ export async function editView(id: string) {
     close() {
       stopped = true;
       if (saveTimer) save();
+      if (nameTimer) saveName();
       worker?.terminate();
       removeEventListener("keydown", onkey);
       document.removeEventListener("visibilitychange", onhide);

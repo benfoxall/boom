@@ -253,6 +253,8 @@ header {
   padding: 0.4em;
   color: inherit;
   background: none;
+  /* A hint that it can be changed. */
+  border-bottom: 2px dotted color-mix(in srgb, var(--ink) 40%, transparent);
 }
 .name:is(:hover, :focus) {
   background: color-mix(in srgb, white 40%, transparent);
