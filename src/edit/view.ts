@@ -25,6 +25,7 @@ import { isVideo, PEAKS_PER_SECOND, sizeAt, type SourceMeta } from "../types";
 import { type Media, openMedia, type VideoMedia } from "./media";
 import { Player } from "./player";
 import { loadEdit } from "./poster";
+import { suggestButton } from "./suggest";
 import type { RenderMessage, RenderRequest } from "./render.worker";
 
 type Rendered = { file: string; edit: string };
@@ -117,7 +118,16 @@ export async function editView(id: string) {
 
   // ---- Header
 
-  const name = h("input", { className: "name", value: session.name, ariaLabel: "Name", spellcheck: false });
+  const name = h("input", {
+    className: "title",
+    value: session.name,
+    ariaLabel: "Recording title",
+    spellcheck: false,
+    autocomplete: "off",
+    // Password managers go their own way: 1Password, LastPass, Bitwarden, Dashlane.
+    data: { "1pIgnore": "", lpignore: "true", bwignore: "", formType: "other" },
+  });
+  const suggester = suggestButton(media, () => edit, name);
   name.oninput = () => {
     session.name = name.value.trim() || session.name; // never left blank
     clearTimeout(nameTimer);
@@ -402,7 +412,7 @@ export async function editView(id: string) {
   const el = h(
     "div",
     { className: "editor" },
-    h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), name, renderBox),
+    h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), h("div", { className: "title-box" }, name, suggester.el), renderBox),
     h("div", { className: "screen" }, canvas, h("div", { className: "look" }, backgroundB, shapeB)),
     h(
       "div",
@@ -433,6 +443,7 @@ export async function editView(id: string) {
       stopped = true;
       if (saveTimer) save();
       if (nameTimer) saveName();
+      suggester.close();
       worker?.terminate();
       removeEventListener("keydown", onkey);
       document.removeEventListener("visibilitychange", onhide);
