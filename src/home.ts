@@ -6,12 +6,16 @@ import type { Session } from "./types";
 
 /** The front page: start something new, or go back to a past session. */
 export function homeView() {
+  const start = h("button", { className: "big start", title: "New recording", ariaLabel: "New recording" });
+  start.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M12 4l8 8-8 8" /></svg>`;
+  start.onclick = () => (location.hash = "new");
+
   const past = h("section", { className: "past" });
   const el = h(
     "div",
     { className: "home" },
     isSupported()
-      ? h("button", { className: "big", onclick: () => (location.hash = "new") }, "Start")
+      ? start
       : h("output", {}, UNSUPPORTED),
     past,
   );

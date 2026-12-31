@@ -2,7 +2,7 @@ import { type Event, isActive, Machine, type State } from "../lib/machine";
 import type { Kind, Session } from "../types";
 import type { FromWorker, ToWorker } from "./protocol";
 
-export type LiveSource = { id: string; kind: Kind; name: string; track: MediaStreamTrack; deviceId?: string; problem?: string };
+export type LiveSource = { id: string; kind: Kind; name: string; track: MediaStreamTrack; deviceId?: string; problem?: string; /** The screen whose sound this is. */ from?: string };
 
 export const isSupported = () => "MediaStreamTrackProcessor" in window && "VideoEncoder" in window;
 export const UNSUPPORTED = "Recording needs a desktop version of Chrome or Edge.";
@@ -14,6 +14,8 @@ export const UNSUPPORTED = "Recording needs a desktop version of Chrome or Edge.
 export class Recorder {
   sources: LiveSource[] = [];
   time = 0;
+  bytes = 0;
+  private screens = 0;
   levels: Record<string, number> = {};
   error = "";
 
@@ -47,7 +49,7 @@ export class Recorder {
 
   record = () => this.machine.send("RECORD");
   pause = () => this.machine.send("PAUSE");
-  resume = () => this.machine.send("RESUME");
+  resume = () => this.live.length > 0 && this.machine.send("RESUME");
   stop = () => this.machine.send("STOP");
   private dismiss = () => this.machine.send("RESET");
   can = (event: Event) => this.machine.can(event);
@@ -59,9 +61,25 @@ export class Recorder {
   close() {
     this.accepting = false;
     this.dismiss();
-    for (const { id } of this.sources) this.remove(id);
+    this.releaseAll();
+    this.sourcesChanged();
   }
   private accepting = false;
+
+  /** Can sources come and go? They can while recording too. */
+  get adjustable() {
+    return this.accepting && this.state !== "stopping" && this.state !== "failed";
+  }
+  /** Sources that are still producing something. */
+  get live() {
+    return this.sources.filter((s) => s.track.readyState === "live" && !s.problem);
+  }
+  /** Recording always needs something to record. Pause to swap the last one. */
+  removable(source: LiveSource) {
+    if (!this.adjustable) return false;
+    if (!this.active || this.state === "paused") return true;
+    return this.live.some((s) => s !== source && s.from !== source.id);
+  }
 
   // Sources
 
@@ -79,12 +97,13 @@ export class Recorder {
       // Stay here, there may be more to add.
       controller?.setFocusBehavior("no-focus-change");
     } catch {}
-    const n = this.sources.filter((s) => s.kind === "screen").length + 1;
+    const n = ++this.screens;
+    let screen: string | undefined;
     for (const track of [...stream.getVideoTracks(), ...stream.getAudioTracks()]) {
       const surface = (track.getSettings() as { displaySurface?: string }).displaySurface;
       const what = { monitor: "Screen", window: "Window", browser: "Tab" }[surface ?? ""] ?? "Screen";
-      if (track.kind === "video") this.add("screen", readable(track.label) ?? `${what} ${n}`, track);
-      else this.add("audio", `Sound ${n}`, track);
+      if (track.kind === "video") screen = this.add("screen", readable(track.label) ?? `${what} ${n}`, track, { surface });
+      else this.add("audio", `Sound ${n}`, track, { from: screen });
     }
   }
 
@@ -96,30 +115,36 @@ export class Recorder {
         : { audio: device },
     );
     const [track] = stream.getTracks();
-    this.add(kind, track.label || (kind === "camera" ? "Camera" : "Microphone"), track, track.getSettings().deviceId);
+    this.add(kind, track.label || (kind === "camera" ? "Camera" : "Microphone"), track, { deviceId: track.getSettings().deviceId });
   }
 
-  private add(kind: Kind, name: string, track: MediaStreamTrack, deviceId?: string) {
+  private add(kind: Kind, name: string, track: MediaStreamTrack, { deviceId, surface, from }: { deviceId?: string; surface?: string; from?: string } = {}) {
     // The picker can outlast the state, or the page, it was opened in.
-    if (!this.accepting || this.active || this.state === "failed") return track.stop();
+    if (!this.adjustable) {
+      track.stop();
+      return;
+    }
     if (kind === "screen") track.contentHint = "detail";
     const id = crypto.randomUUID().slice(0, 8);
     const { readable } = new MediaStreamTrackProcessor({ track: track as any });
-    this.tell({ type: "add", id, kind, readable: readable as any }, [readable as any]);
+    this.tell({ type: "add", id, kind, name, surface, readable: readable as any }, [readable as any]);
     track.addEventListener("ended", () => {
       // While recording it stays listed: what it caught is still wanted.
       if (!this.active) this.remove(id);
       else this.onChange();
     });
-    this.sources.push({ id, kind, name, track, deviceId });
+    this.sources.push({ id, kind, name, track, deviceId, from });
     this.sourcesChanged();
+    return id;
   }
 
   remove(id: string) {
     const source = this.sources.find((s) => s.id === id);
-    if (!source || this.active) return;
-    this.release(source);
-    this.sources = this.sources.filter((s) => s !== source);
+    if (!source || !this.removable(source)) return;
+    // A screen takes its sound with it.
+    const going = this.sources.filter((s) => s === source || s.from === id);
+    going.forEach((s) => this.release(s));
+    this.sources = this.sources.filter((s) => !going.includes(s));
     this.sourcesChanged();
   }
 
@@ -134,6 +159,7 @@ export class Recorder {
   }
 
   private releaseAll() {
+    this.screens = 0;
     this.sources.forEach((s) => this.release(s));
     this.sources = [];
   }
@@ -143,13 +169,13 @@ export class Recorder {
   private entered(state: State, event: Event) {
     switch (event) {
       case "RECORD":
-        this.time = 0;
+        this.time = this.bytes = 0;
         navigator.storage.persist?.();
         this.tell({
           type: "start",
           id: `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`,
           name: new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
-          sources: this.sources.map(({ id, kind, name }) => ({ id, kind, name })),
+          sources: this.sources.map((s) => s.id),
         });
         break;
       case "PAUSE":
@@ -209,6 +235,7 @@ export class Recorder {
         break;
       case "tick":
         this.time = m.time;
+        this.bytes = m.bytes;
         this.levels = m.levels;
         this.onTick();
         break;

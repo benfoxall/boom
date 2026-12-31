@@ -1,8 +1,18 @@
 import { expect, test } from "vitest";
+import type { SourceMeta } from "../src/types";
 import { layout, outputSize } from "../src/lib/layout";
 
-const screen = (id: string, width = 1600, height = 1000) => ({ id, kind: "screen" as const, width, height });
-const camera = { id: "cam", kind: "camera" as const, width: 1280, height: 720 };
+const screen = (id: string, width = 1600, height = 1000, start = 0, end = 10): SourceMeta => ({
+  id,
+  kind: "screen",
+  name: id,
+  file: "",
+  width,
+  height,
+  start,
+  end,
+});
+const camera: SourceMeta = { ...screen("cam", 1280, 720), kind: "camera" };
 
 test("a single screen keeps its shape and fills the frame", () => {
   const size = outputSize([screen("a", 1601, 999), camera]);
@@ -39,3 +49,22 @@ test("several screens share the frame without overlapping", () => {
 });
 
 test("nothing visible is fine", () => expect(layout([], { width: 100, height: 100 })).toEqual([]));
+
+test("one screen after another is still one at a time", () => {
+  expect(outputSize([screen("a", 800, 600, 0, 4), screen("b", 1000, 500, 4, 10)])).toEqual({ width: 1000, height: 500 });
+  expect(outputSize([screen("a", 800, 600, 0, 5), screen("b", 1000, 500, 4, 10)])).toEqual({ width: 2560, height: 1440 });
+});
+
+test("a resized window goes by the size it had for longest", () => {
+  const sizes = [
+    { at: 0, width: 800, height: 600 },
+    { at: 3, width: 700, height: 900 },
+    { at: 9, width: 800, height: 600 },
+  ];
+  expect(outputSize([{ ...screen("a", 1200, 900), sizes }])).toEqual({ width: 700, height: 900 });
+});
+
+test("square and portrait", () => {
+  expect(outputSize([screen("a", 1600, 1200)], "square")).toEqual({ width: 1200, height: 1200 });
+  expect(outputSize([screen("a", 640, 480)], "portrait")).toEqual({ width: 1080, height: 1920 });
+});

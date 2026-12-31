@@ -1,6 +1,10 @@
 import { CanvasSink } from "mediabunny";
 import { h, time } from "../lib/dom";
 import {
+  after,
+  BACKGROUNDS,
+  type Background,
+  backgroundOf,
   type Edit,
   indexAt,
   join,
@@ -8,6 +12,8 @@ import {
   moveBoundary,
   outputDuration,
   patch,
+  SHAPES,
+  shapeOf,
   solo,
   SPEEDS,
   split,
@@ -15,7 +21,7 @@ import {
 } from "../lib/edit";
 import { outputSize } from "../lib/layout";
 import { loadSession, readFile, readJson, saveSession, writeJson } from "../store";
-import { isVideo, PEAKS_PER_SECOND, type SourceMeta } from "../types";
+import { isVideo, PEAKS_PER_SECOND, sizeAt, type SourceMeta } from "../types";
 import { type Media, openMedia, type VideoMedia } from "./media";
 import { Player } from "./player";
 import { loadEdit } from "./poster";
@@ -81,8 +87,26 @@ export async function editView(id: string) {
   }
 
   const canvas = h("canvas", { className: "preview" });
-  const player = new Player(media, outputSize(session.sources), canvas, () => edit);
+  const player = new Player(media, canvas, () => edit);
   const here = () => indexAt(edit, player.time);
+
+  // ---- Look: buttons beside the preview that step through the options
+
+  const backgroundB = h("button", {
+    onclick: () =>
+      change({ ...edit, background: after(Object.keys(BACKGROUNDS) as Background[], backgroundOf(edit)) }),
+  }, h("i"));
+  const shapeB = h("button", { onclick: () => change({ ...edit, shape: after(SHAPES, shapeOf(edit)) }) }, h("i"));
+
+  function drawLook() {
+    const [background, shape] = [backgroundOf(edit), shapeOf(edit)];
+    const { width, height } = outputSize(session!.sources, shape);
+    canvas.style.setProperty("--ratio", String(width / height));
+    backgroundB.title = backgroundB.ariaLabel = `Background: ${background}`;
+    backgroundB.style.setProperty("--colour", BACKGROUNDS[background]);
+    shapeB.title = shapeB.ariaLabel = `Shape: ${shape === "auto" ? "as recorded" : shape}`;
+    shapeB.style.setProperty("--ratio", String(width / height));
+  }
 
   // ---- Header
 
@@ -227,6 +251,7 @@ export async function editView(id: string) {
     undoB.disabled = !undos.length;
     redoB.disabled = !redos.length;
     tick();
+    drawLook();
     drawRender();
   }
 
@@ -363,7 +388,7 @@ export async function editView(id: string) {
     "div",
     { className: "editor" },
     h("header", {}, h("a", { href: "#", className: "home-link" }, "← Boom"), name, renderBox),
-    h("div", { className: "screen" }, canvas),
+    h("div", { className: "screen" }, canvas, h("div", { className: "look" }, backgroundB, shapeB)),
     h(
       "div",
       { className: "tools" },
@@ -425,16 +450,30 @@ async function drawStrips(
 async function drawFilm(canvas: HTMLCanvasElement, { meta, track }: VideoMedia, duration: number, stopped: () => boolean) {
   const ctx = canvas.getContext("2d")!;
   const { height } = canvas;
-  const width = Math.max(8, Math.round((height * (meta.width ?? 16)) / (meta.height ?? 9)));
+  const first = sizeAt(meta, meta.start);
+  const width = Math.max(8, Math.round((height * (first.width ?? 16)) / (first.height ?? 9)));
+  const from = (canvas.width * meta.start) / duration;
   const until = (canvas.width * meta.end) / duration;
-  const xs = Array.from({ length: Math.ceil(until / width) }, (_, i) => i * width);
-  const sink = new CanvasSink(track, { width, height, fit: "cover", poolSize: 2 });
+  const xs = Array.from({ length: Math.ceil((until - from) / width) }, (_, i) => from + i * width);
+  // Decoded with any unused part of the file, which is then left out.
+  const scale = height / (first.height ?? 9);
+  const sink = new CanvasSink(track, {
+    width: Math.ceil((meta.width ?? 16) * scale),
+    height: Math.ceil((meta.height ?? 9) * scale),
+    fit: "fill",
+    poolSize: 2,
+  });
   let i = 0;
   for await (const picture of sink.canvasesAtTimestamps(xs.map((x) => (x / canvas.width) * duration))) {
     if (stopped()) return;
     const x = xs[i++];
-    const w = Math.min(width, until - x);
-    if (picture) ctx.drawImage(picture.canvas, 0, 0, w, height, x, 0, w, height);
+    if (!picture) continue;
+    const now = sizeAt(meta, (x / canvas.width) * duration);
+    const [w, tall] = [(now.width ?? 16) * scale, (now.height ?? 9) * scale];
+    // Fill the space, from the top left.
+    const fill = Math.max(width / w, height / tall);
+    const across = Math.min(width, until - x);
+    ctx.drawImage(picture.canvas, 0, 0, across / fill, height / fill, x, 0, across, height);
   }
 }
 

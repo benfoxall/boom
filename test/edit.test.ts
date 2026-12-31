@@ -47,3 +47,15 @@ test("spots saved edits that don't fit", () => {
   expect(E.isValidEdit(null, session)).toBe(false);
   expect(E.isValidEdit(start, { ...session, duration: 11 })).toBe(false);
 });
+
+test("changing sections keeps the look", () => {
+  let e: E.Edit = { ...start, background: "black", shape: "square" };
+  e = E.moveBoundary(E.split(e, 4), 1, 5);
+  e = E.join(E.toggleSource(e, 0, "a"), 1);
+  expect(e).toMatchObject({ background: "black", shape: "square" });
+});
+
+test("cycles through options", () => {
+  expect(E.after(E.SHAPES, "auto")).toBe("square");
+  expect(E.after(E.SHAPES, "portrait")).toBe("auto");
+});

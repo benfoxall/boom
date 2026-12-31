@@ -22,6 +22,8 @@ import { type Kind, PEAKS_PER_SECOND, type Session, type SourceMeta } from "../t
 import type { FromWorker, ToWorker } from "./protocol";
 
 const MAX_SIDE = 2560;
+/** Room for a window to grow into. Beyond this it still fits, just less sharply. */
+const HEADROOM = 1.5;
 const SAMPLE_RATE = 48000;
 /** Rewrite a still picture this often, so that a quiet window still reaches the disk. */
 const HEARTBEAT = 0.5;
@@ -36,10 +38,14 @@ let take: Take | null = null;
 abstract class Tap<T extends VideoFrame | AudioData = any> {
   private reader: ReadableStreamDefaultReader<T>;
   ended = false;
+  private removed = false;
 
   constructor(
     readonly id: string,
     readonly kind: Kind,
+    readonly name: string,
+    /** What sort of screen: "monitor", "window" or "browser". */
+    readonly surface: string | undefined,
     readable: ReadableStream<T>,
   ) {
     this.reader = readable.getReader();
@@ -57,13 +63,14 @@ abstract class Tap<T extends VideoFrame | AudioData = any> {
       console.warn("Source stopped", e);
     }
     this.ended = true;
-    take?.sourceEnded(this.id);
+    if (!this.removed) take?.sourceEnded(this.id);
     this.release();
   }
 
   abstract receive(data: T): void;
   release() {}
   close() {
+    this.removed = true;
     this.reader.cancel().catch(() => {});
   }
 }
@@ -111,6 +118,10 @@ abstract class Lane {
   private finishing: Promise<void> | null = null;
   closed = false;
 
+  get bytes() {
+    return this.file?.bytes ?? 0;
+  }
+
   constructor(
     readonly meta: SourceMeta,
     protected take: Take,
@@ -127,7 +138,7 @@ abstract class Lane {
         this.meta.end = Math.min(this.meta.end, this.take.clock.time);
         console.error(e);
         post({ type: "sourceFailed", id: this.meta.id, message: say(e) });
-        this.take.checkEnded();
+        this.take.checkEnded(this.meta.kind);
       })
       .finally(() => this.pending--);
   }
@@ -163,6 +174,7 @@ abstract class Lane {
 class VideoLane extends Lane {
   private source: VideoSampleSource | null = null;
   private last = -1;
+  private canvas: OffscreenCanvas | null = null;
 
   /** Queues a copy of the frame, stamped now (or `at`). */
   write(frame: VideoFrame | null, at?: number) {
@@ -170,15 +182,18 @@ class VideoLane extends Lane {
     // The encoder can't keep up: skip this one. Never skip a frame someone asked for.
     if (at === undefined && this.pending > 3) return;
     const timestamp = Math.max(at ?? this.take.clock.time, this.last + 0.001);
+    if (this.last < 0) this.meta.start = timestamp;
     this.last = timestamp;
-    const sample = new VideoSample(frame.clone(), { timestamp });
+    const copy = frame.clone();
     this.enqueue(async () => {
+      let sample: VideoSample | null = null;
       try {
-        if (this.closed && !this.source) return;
-        this.source ??= await this.prepare(sample);
+        this.source ??= await this.prepare(copy);
+        sample = new VideoSample(this.fit(copy, timestamp), { timestamp });
         await this.source.add(sample);
       } finally {
-        sample.close();
+        sample?.close();
+        copy.close();
       }
     });
   }
@@ -195,10 +210,36 @@ class VideoLane extends Lane {
     this.write(this.frame(), at);
   }
 
-  private async prepare(sample: VideoSample) {
-    const scale = Math.min(1, MAX_SIDE / Math.max(sample.displayWidth, sample.displayHeight));
-    const width = Math.max(2, Math.floor((sample.displayWidth * scale) / 2) * 2);
-    const height = Math.max(2, Math.floor((sample.displayHeight * scale) / 2) * 2);
+  /**
+   * A file's video can't change size but a window can. So the picture goes in the
+   * top left, at full size if there's room, with a note of how much of the file it fills.
+   */
+  private fit(frame: VideoFrame, at: number) {
+    const [fileWidth, fileHeight] = [this.meta.width!, this.meta.height!];
+    const scale = Math.min(1, fileWidth / frame.displayWidth, fileHeight / frame.displayHeight);
+    const width = Math.max(2, Math.round(frame.displayWidth * scale));
+    const height = Math.max(2, Math.round(frame.displayHeight * scale));
+    const canvas = (this.canvas ??= new OffscreenCanvas(fileWidth, fileHeight));
+    const ctx = canvas.getContext("2d", { alpha: false })!;
+    const sizes = (this.meta.sizes ??= []);
+    const now = sizes.at(-1);
+    if (now?.width !== width || now.height !== height) {
+      sizes.push({ at, width, height });
+      this.take.unsaved = true;
+      ctx.clearRect(0, 0, fileWidth, fileHeight);
+    }
+    ctx.drawImage(frame, 0, 0, width, height);
+    return canvas;
+  }
+
+  private async prepare({ displayWidth, displayHeight }: VideoFrame) {
+    const resizable = ["window", "browser"].includes(taps.get(this.meta.id)?.surface ?? "");
+    const scale = Math.min(1, MAX_SIDE / Math.max(displayWidth, displayHeight));
+    const side = (n: number) => {
+      const fitted = Math.ceil((n * scale) / 2) * 2;
+      return Math.max(2, resizable ? Math.max(fitted, Math.min(MAX_SIDE, Math.ceil((n * HEADROOM) / 2) * 2)) : fitted);
+    };
+    const [width, height] = [side(displayWidth), side(displayHeight)];
     const quality = new Quality({ quality: "high", preferBitrate: true });
     const codec = await getFirstEncodableVideoCodec(["avc", "vp9", "vp8"], { width, height, quality });
     if (!codec) throw new Error("This browser can't encode video");
@@ -207,8 +248,6 @@ class VideoLane extends Lane {
       quality,
       keyFrameInterval: 1, // quick seeking in the editor
       latencyMode: "realtime",
-      sizeChangeBehavior: "contain", // windows get resized
-      transform: { width, height },
     });
     await this.open((output) => output.addVideoTrack(source));
     this.meta.width = width;
@@ -221,7 +260,7 @@ class VideoLane extends Lane {
 class AudioLane extends Lane {
   private source: AudioSampleSource | null = null;
   /** Session time up to which audio has been written. */
-  private head = 0;
+  private head = this.meta.start;
 
   /**
    * Audio is laid end to end rather than by arrival time, which jitters. If the
@@ -286,7 +325,9 @@ class AudioLane extends Lane {
 /** One recording, from Record to Stop. */
 class Take {
   readonly clock = new Clock();
-  private lanes: Lane[];
+  /** Something about the session has changed since it was last saved. */
+  unsaved = false;
+  private lanes: Lane[] = [];
   private saving: Promise<unknown> = Promise.resolve();
   private toldEnded = false;
   private unlock = () => {};
@@ -294,10 +335,25 @@ class Take {
   private constructor(
     readonly session: Session,
     readonly dir: FileSystemDirectoryHandle,
-  ) {
-    this.lanes = session.sources.map((meta) =>
-      meta.kind === "audio" ? new AudioLane(meta, this) : new VideoLane(meta, this),
-    );
+  ) {}
+
+  /** Starts recording a source, from this moment on. */
+  attach(tap: Tap) {
+    const { id, kind, name } = tap;
+    const meta: SourceMeta = { id, kind, name, file: `${id}.mkv`, start: this.clock.time, end: Infinity };
+    this.session.sources.push(meta);
+    this.lanes.push(kind === "audio" ? new AudioLane(meta, this) : new VideoLane(meta, this));
+    if (tap instanceof VideoTap) this.video(id)?.write(tap.frame);
+    this.unsaved = true;
+  }
+
+  detach(id: string) {
+    this.lane(id)?.finish(this.clock.time);
+    this.unsaved = true;
+  }
+
+  get bytes() {
+    return this.lanes.reduce((sum, l) => sum + l.bytes, 0);
   }
 
   static async start(m: Extract<ToWorker, { type: "start" }>) {
@@ -307,7 +363,7 @@ class Take {
       createdAt: Date.now(),
       status: "recording",
       duration: 0,
-      sources: m.sources.map((s) => ({ ...s, file: `${s.id}.mkv`, end: Infinity })),
+      sources: [],
     };
     const t = new Take(session, await sessionDir(m.id, true));
     await new Promise<void>((locked) =>
@@ -316,6 +372,10 @@ class Take {
         return new Promise<void>((release) => (t.unlock = release));
       }),
     );
+    for (const id of m.sources) {
+      const tap = taps.get(id);
+      if (tap) t.attach(tap);
+    }
     await t.save();
     t.run();
     return t;
@@ -340,27 +400,36 @@ class Take {
   }
 
   heartbeat() {
+    if (this.unsaved && !this.busySaving) this.save().catch((e) => console.warn("Couldn't save", e));
     if (this.clock.running) for (const lane of this.videos()) lane.heartbeat(lane.frame());
   }
 
   sourceEnded(id: string) {
-    this.lane(id)?.finish(this.clock.time);
-    this.checkEnded();
+    const lane = this.lane(id);
+    if (!lane) return;
+    lane.finish(this.clock.time);
+    this.checkEnded(lane.meta.kind);
   }
 
-  /** Done when the last screen goes; or, without screens, the last of anything. */
-  checkEnded() {
-    const screens = this.lanes.filter((l) => l.meta.kind === "screen");
-    const matter = screens.length ? screens : this.lanes;
-    if (this.toldEnded || !matter.every((l) => l.closed)) return;
+  /** Done when the last screen goes, or the last of anything. While paused, there's time to add another. */
+  checkEnded(kind: Kind) {
+    const open = this.lanes.filter((l) => !l.closed);
+    const carryOn = kind === "screen" ? open.some((l) => l.meta.kind === "screen") : open.length > 0;
+    if (carryOn || !this.clock.running || this.toldEnded) return;
     this.toldEnded = true;
     post({ type: "allEnded" });
   }
 
+  private busySaving = false;
   save() {
     const json = structuredClone(this.session);
-    this.saving = this.saving.catch(() => {}).then(() => saveSession(json));
-    return this.saving;
+    this.unsaved = false;
+    this.busySaving = true;
+    const saving = this.saving
+      .catch(() => {})
+      .then(() => saveSession(json))
+      .finally(() => (this.busySaving = this.saving !== saving));
+    return (this.saving = saving);
   }
 
   async stop(): Promise<Session> {
@@ -372,7 +441,9 @@ class Take {
     session.duration = duration;
     session.status = "saved";
     // Screens are asked for their sound, but often make none. Don't keep a row of nothing.
-    const caught = (s: SourceMeta) => (s.kind === "audio" ? s.peaks?.some((p) => p > 0) : s.width);
+    // Nor of something added and removed again while paused.
+    const caught = (s: SourceMeta) =>
+      Math.min(s.end, duration) - s.start > 0.05 && (s.kind === "audio" ? s.peaks?.some((p) => p > 0) : s.width);
     for (const s of session.sources) if (!caught(s)) await this.dir.removeEntry(s.file).catch(() => {});
     session.sources = session.sources
       .filter(caught)
@@ -394,15 +465,19 @@ setInterval(() => {
     levels[tap.id] = tap.level;
     tap.level = 0;
   }
-  post({ type: "tick", time: take?.clock.time ?? 0, levels });
+  post({ type: "tick", time: take?.clock.time ?? 0, bytes: take?.bytes ?? 0, levels });
 }, 100);
 
 async function handle(m: ToWorker) {
   switch (m.type) {
-    case "add":
-      taps.set(m.id, m.kind === "audio" ? new AudioTap(m.id, m.kind, m.readable as any) : new VideoTap(m.id, m.kind, m.readable as any));
+    case "add": {
+      const tap = new (m.kind === "audio" ? AudioTap : VideoTap)(m.id, m.kind, m.name, m.surface, m.readable as any);
+      taps.set(m.id, tap);
+      take?.attach(tap);
       break;
+    }
     case "remove":
+      take?.detach(m.id);
       taps.get(m.id)?.close();
       taps.delete(m.id);
       break;
@@ -410,7 +485,7 @@ async function handle(m: ToWorker) {
       take = await Take.start(m);
       post({ type: "started" });
       // Anything that ended while we were getting going.
-      for (const { id } of m.sources) if (taps.get(id)?.ended !== false) take.sourceEnded(id);
+      for (const id of m.sources) if (taps.get(id)?.ended !== false) take.sourceEnded(id);
       break;
     case "pause":
       take?.pause();
