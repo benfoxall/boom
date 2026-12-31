@@ -1,5 +1,6 @@
+import { poster } from "../edit/poster";
 import { h, sureButton, time } from "../lib/dom";
-import { deleteSession, listSessions, readFile } from "../store";
+import { deleteSession, listSessions } from "../store";
 import type { Session } from "../types";
 import { isSupported, type LiveSource, type Recorder } from "./recorder";
 
@@ -129,20 +130,27 @@ export function recordView(recorder: Recorder, open: (id: string) => void) {
   async function drawPast() {
     const sessions = await listSessions();
     urls.splice(0).forEach(URL.revokeObjectURL);
-    past.replaceChildren(...(await Promise.all(sessions.map(card))));
+    const pictures = sessions.map(() => h("div", { className: "blank" }));
+    past.replaceChildren(...sessions.map((s, i) => card(s, pictures[i])));
+    // One at a time, as some may need drawing.
+    for (const [i, session] of sessions.entries()) {
+      if (!pictures[i].isConnected) continue;
+      const blob = await poster(session).catch((e) => console.warn("No picture for", session.name, e));
+      if (!blob || !pictures[i].isConnected) continue;
+      const src = URL.createObjectURL(blob);
+      urls.push(src);
+      pictures[i].replaceWith(h("img", { src, alt: "" }));
+    }
   }
 
-  async function card(session: Session) {
-    const thumb = await readFile(session.id, "thumb.jpg");
-    const url = thumb && URL.createObjectURL(thumb);
-    if (url) urls.push(url);
+  function card(session: Session, picture: HTMLElement) {
     return h(
       "article",
       {},
       h(
         "a",
         { href: `#${session.id}` },
-        url ? h("img", { src: url, alt: "" }) : h("div", { className: "blank" }),
+        picture,
         h("strong", {}, session.name),
         h("small", {}, time(session.duration), session.recovered && " · recovered"),
       ),

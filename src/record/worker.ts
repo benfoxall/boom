@@ -318,7 +318,6 @@ class Take {
     );
     await t.save();
     t.run();
-    t.thumbnail().catch((e) => console.warn("No thumbnail", e));
     return t;
   }
 
@@ -384,19 +383,6 @@ class Take {
       this.unlock();
     }
     return session;
-  }
-
-  private async thumbnail() {
-    const videos = this.videos();
-    const frame = (videos.find((v) => v.meta.kind === "screen" && v.frame()) ?? videos.find((v) => v.frame()))?.frame();
-    if (!frame) return;
-    const width = 480;
-    const canvas = new OffscreenCanvas(width, Math.round((width * frame.displayHeight) / frame.displayWidth));
-    canvas.getContext("2d")!.drawImage(frame, 0, 0, canvas.width, canvas.height);
-    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
-    const out = await (await this.dir.getFileHandle("thumb.jpg", { create: true })).createWritable();
-    await out.write(blob);
-    await out.close();
   }
 }
 

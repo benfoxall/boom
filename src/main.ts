@@ -6,7 +6,7 @@ import { recordView } from "./record/view";
 const app = document.getElementById("app")!;
 const recorder = new Recorder();
 
-let view: { el: HTMLElement; close(): void } | null = null;
+let view: { el: HTMLElement; close(): unknown } | null = null;
 let turn = 0;
 
 /** #<session id> is the editor, anything else is the front page. */
@@ -18,8 +18,10 @@ async function route() {
     return;
   }
   const mine = ++turn;
-  view?.close();
+  const leaving = view;
   view = null;
+  await leaving?.close(); // the front page wants the latest edit
+  if (mine !== turn) return;
   const made = id ? await editView(id) : recordView(recorder, (id) => (location.hash = id));
   if (mine !== turn) return made.close();
   view = made;

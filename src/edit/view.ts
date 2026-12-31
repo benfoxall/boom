@@ -3,8 +3,6 @@ import { h, time } from "../lib/dom";
 import {
   type Edit,
   indexAt,
-  initialEdit,
-  isValidEdit,
   join,
   MIN_SECTION,
   moveBoundary,
@@ -20,6 +18,7 @@ import { loadSession, readFile, readJson, saveSession, writeJson } from "../stor
 import { isVideo, PEAKS_PER_SECOND, type SourceMeta } from "../types";
 import { type Media, openMedia, type VideoMedia } from "./media";
 import { Player } from "./player";
+import { loadEdit } from "./poster";
 import type { RenderMessage, RenderRequest } from "./render.worker";
 
 type Rendered = { file: string; edit: string };
@@ -43,8 +42,7 @@ export async function editView(id: string) {
   const media = await openMedia(session);
   const videoIds = session.sources.filter(isVideo).map((s) => s.id);
 
-  const saved = await readJson<Edit>(id, "edit.json");
-  let edit = isValidEdit(saved, session) ? saved : initialEdit(session);
+  let edit = await loadEdit(session);
   const undos: Edit[] = [];
   const redos: Edit[] = [];
 
@@ -399,6 +397,7 @@ export async function editView(id: string) {
       document.removeEventListener("visibilitychange", onhide);
       if (link) URL.revokeObjectURL(link.url);
       player.close();
+      return saving;
     },
   };
 }
