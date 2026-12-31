@@ -310,7 +310,7 @@ header {
   background: linear-gradient(var(--pink) 0 0) no-repeat 0 / var(--done) 100%, white;
 }
 
-.screen {
+.viewer {
   flex: 1;
   min-height: 0;
   container-type: size;

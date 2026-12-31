@@ -1,30 +1,38 @@
 # Boom
 
-Record your screens, camera and microphone, tidy up the result, and share the video.
-It all happens in the browser: nothing is uploaded.
+A tool for recording screens, cameras and microphones in the browser, then editing them into one
+video. It's the successor to [recorder](https://github.com/benfoxall/recorder).
 
-**https://benjaminbenben.com/boom/** (desktop Chrome or Edge)
+https://benjaminbenben.com/boom/ (desktop Chrome or Edge)
+
+![The edit page: a preview of two windows and a camera, above a timeline with a row for each source](docs/edit.png)
+
+Everything is stored in the browser. Nothing is uploaded, and recordings stay on your computer until
+you delete them (clearing the site's data deletes them too).
 
 ## How it works
 
-1. **Start**, and add sources. Any number of screens, windows, tabs, cameras and microphones.
-2. **Record.** Everything starts together. Pause and resume as you like, and add or remove
-   sources as you go. It stops when you press Stop, or when the last shared screen closes (unless paused).
-3. **Edit.** The timeline has a row for each source. Split it into sections, then for each one choose
-   which sources show, cut it, or fast forward it (which also silences it). The buttons beside the preview change the background and shape.
-   In Chrome with [built-in AI](https://developer.chrome.com/docs/ai/prompt-api), the sparkle in the title
-   box suggests a title. The model runs on your computer, and nothing happens until you press it.
-4. **Render** to an MP4 (WebM in browsers that can't encode H.264).
+**Recording.** Each source is encoded as it arrives and written to its own `.mkv` file in the browser's
+[origin private file system](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system)
+(OPFS). They share one clock, which stops while paused, so they line up afterwards. The files are
+written as the recording goes, so if the tab crashes, what was saved can be recovered.
 
-Sessions stay in the browser until you delete them, each with its one edit. If the tab closes or
-crashes mid-recording, the session is recovered next time, less the last second or two.
+```
+sessions/<id>/
+  session.json    what was recorded, and when each source started and ended
+  <source>.mkv    the raw media, one file per source
+  edit.json       the edit
+```
 
-| Key | | Key | |
-| --- | --- | --- | --- |
-| Space | Play / pause | ← → | One frame (with Shift, one second) |
-| S | Split | Home, End | Start, end |
-| X | Cut / restore | ⌘Z, ⇧⌘Z | Undo, redo |
-| J | Join with the section before | F | Next speed |
+**Editing.** The raw files are never changed. An edit is a list of sections, each saying which sources
+to show, how fast to play, and whether it's cut. There's one edit per session.
+
+**Rendering.** The raw files are decoded, drawn together frame by frame following the edit, and exported
+as an MP4 (or WebM if the browser can't encode H.264).
+
+[Mediabunny](https://mediabunny.dev) does the reading, writing and encoding of media files. The title
+suggestions use [Chrome's built-in AI](https://developer.chrome.com/docs/ai/prompt-api), which runs
+locally, and only appear where that's available.
 
 ## Development
 
@@ -35,12 +43,4 @@ npm test
 npm run build
 ```
 
-Pushing to `main` deploys to GitHub Pages. The repository's Pages source needs to be "GitHub Actions".
-
-- `src/lib/machine.ts`: the recording state machine. Anything it doesn't list is ignored.
-- `src/record/worker.ts`: writes each source to its own file, stamped by one shared clock.
-- `src/lib/edit.ts`: the edit, as back-to-back sections, and the operations on it.
-- `src/edit/media.ts`: `compose` draws a frame, for both the preview and the render.
-- `src/store.ts`: what's kept in OPFS, and recovery.
-
-Reading, writing and encoding video is by [Mediabunny](https://mediabunny.dev).
+Pushing to `main` deploys to GitHub Pages.
