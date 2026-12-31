@@ -1,0 +1,94 @@
+import { isVideo, type SourceMeta } from "../types";
+
+export type Size = { width: number; height: number };
+export type Tile = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  /** Fill the tile, trimming the picture, rather than showing all of it. */
+  cover: boolean;
+};
+type Item = Pick<SourceMeta, "id" | "kind" | "width" | "height">;
+
+const aspect = (s: Item) => (s.width && s.height ? s.width / s.height : 16 / 9);
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+/** One picture keeps its own shape. Several share a 16:9 frame. */
+export function outputSize(sources: Item[]): Size {
+  const videos = sources.filter(isVideo);
+  const screens = videos.filter((s) => s.kind === "screen");
+  const only = screens.length === 1 ? screens[0] : videos.length === 1 ? videos[0] : null;
+  if (only?.width && only.height) return { width: even(only.width), height: even(only.height) };
+  return screens.length ? { width: 2560, height: 1440 } : { width: 1920, height: 1080 };
+}
+
+/**
+ * Where everything goes. Screens fill the frame, sharing it if there are several.
+ * Cameras sit as circles in the corner, or take over when no screen is showing.
+ */
+export function layout(visible: Item[], { width, height }: Size): Tile[] {
+  const screens = visible.filter((s) => s.kind === "screen");
+  const cameras = visible.filter((s) => s.kind === "camera");
+  const unit = Math.min(width, height);
+
+  const main = grid(screens.length ? screens : cameras, width, height, !screens.length);
+  if (!screens.length) return main;
+
+  const size = unit * 0.24;
+  const gap = unit * 0.03;
+  return [
+    ...main,
+    ...cameras.map((c, i) => ({
+      id: c.id,
+      x: width - (size + gap) * (i + 1),
+      y: height - size - gap,
+      width: size,
+      height: size,
+      radius: size / 2,
+      cover: true,
+    })),
+  ];
+}
+
+function grid(items: Item[], width: number, height: number, cover: boolean): Tile[] {
+  if (!items.length) return [];
+  if (items.length === 1) {
+    if (cover) return [{ id: items[0].id, x: 0, y: 0, width, height, radius: 0, cover }];
+    const a = aspect(items[0]);
+    // Same shape as the frame, give or take rounding: go edge to edge.
+    if (Math.abs(a / (width / height) - 1) < 0.01)
+      return [{ id: items[0].id, x: 0, y: 0, width, height, radius: 0, cover: true }];
+  }
+
+  const unit = Math.min(width, height);
+  const gap = unit * 0.03;
+  let best: Tile[] = [];
+  let bestArea = -1;
+  for (let cols = 1; cols <= items.length; cols++) {
+    const rows = Math.ceil(items.length / cols);
+    const cw = (width - gap * (cols + 1)) / cols;
+    const ch = (height - gap * (rows + 1)) / rows;
+    const tiles = items.map((item, i) => {
+      const row = Math.floor(i / cols);
+      const inRow = Math.min(cols, items.length - row * cols);
+      const w = cover ? cw : Math.min(cw, ch * aspect(item));
+      const h = cover ? ch : w / aspect(item);
+      const rowLeft = (width - inRow * cw - (inRow - 1) * gap) / 2;
+      return {
+        id: item.id,
+        x: rowLeft + (i % cols) * (cw + gap) + (cw - w) / 2,
+        y: gap + row * (ch + gap) + (ch - h) / 2,
+        width: w,
+        height: h,
+        radius: unit * 0.012,
+        cover,
+      };
+    });
+    const area = Math.min(...tiles.map((t) => t.width * t.height));
+    if (area > bestArea) [best, bestArea] = [tiles, area];
+  }
+  return best;
+}
